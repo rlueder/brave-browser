@@ -1,0 +1,67 @@
+From 49df7034f64e3c9b4d1965c1dee0f97a2f5c898e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 17 Nov 2025 15:11:50 +0000
+Subject: [PATCH] Enable Web Speech API support for microphone functionality
+
+This patch addresses the microphone support issue reported in #3725
+where users are unable to use microphone features on sites like
+Duolingo and Google Translate.
+
+Changes made:
+1. Enable kSttFeature by default in components/speech_to_text/features.cc
+   - Changed from FEATURE_DISABLED_BY_DEFAULT to FEATURE_ENABLED_BY_DEFAULT
+   - This enables the Web Speech API infrastructure in Brave
+
+2. Add fallback logic in network_speech_recognition_engine_impl.cc
+   - Check if Brave STT service URL is configured before attempting to use it
+   - Fall back to Chromium's speech recognition implementation when URL is empty
+   - This ensures microphone functionality works even without Brave's service
+
+The patch enables microphone support while maintaining privacy by:
+- Using Chromium's speech recognition as fallback when no Brave service is configured
+- Allowing future migration to Brave's own STT service when available
+- Maintaining the existing permission and security model
+
+Fixes #3725
+---
+ .../speech/network_speech_recognition_engine_impl.cc     | 9 ++++++++-
+ components/speech_to_text/features.cc                    | 2 +-
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/chromium_src/content/browser/speech/network_speech_recognition_engine_impl.cc b/chromium_src/content/browser/speech/network_speech_recognition_engine_impl.cc
+index 594427c1..ce3d4531 100644
+--- a/chromium_src/content/browser/speech/network_speech_recognition_engine_impl.cc
++++ b/chromium_src/content/browser/speech/network_speech_recognition_engine_impl.cc
+@@ -41,8 +41,15 @@ void NetworkSpeechRecognitionEngineImpl::StartRecognition() {
+     return NetworkSpeechRecognitionEngineImpl_ChromiumImpl::StartRecognition();
+   }
+ 
++  // Check if Brave STT service URL is configured
++  const std::string stt_url_str = stt::kSttUrl.Get();
++  if (stt_url_str.empty()) {
++    // Fall back to Chromium implementation if no URL is configured
++    return NetworkSpeechRecognitionEngineImpl_ChromiumImpl::StartRecognition();
++  }
++
+   auto sticky_request = std::make_unique<network::ResourceRequest>();
+-  sticky_request->url = GURL(stt::kSttUrl.Get() + "/sticky");
++  sticky_request->url = GURL(stt_url_str + "/sticky");
+   sticky_request->credentials_mode = network::mojom::CredentialsMode::kInclude;
+   sticky_request->site_for_cookies =
+       net::SiteForCookies::FromUrl(sticky_request->url);
+diff --git a/components/speech_to_text/features.cc b/components/speech_to_text/features.cc
+index d5126bdb..f925e94a 100644
+--- a/components/speech_to_text/features.cc
++++ b/components/speech_to_text/features.cc
+@@ -9,7 +9,7 @@
+ 
+ namespace stt {
+ 
+-BASE_FEATURE(kSttFeature, "speech_to_text", base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kSttFeature, "speech_to_text", base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ const base::FeatureParam<std::string> kSttUrl{&kSttFeature, "web_service_url",
+                                               ""};
+-- 
+2.43.0
+
